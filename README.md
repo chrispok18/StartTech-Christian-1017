@@ -1,52 +1,39 @@
-# StartTech Application (AltSchool Cloud Engineering – Assessment 3)
+# StartTech — Full-Stack Application with CI/CD on AWS
 
-Repo: StartTech-Christian-1017  
-This repository contains the full-stack application and CI/CD workflows.
+> **AltSchool Africa Cloud Engineering — Assessment 3** · application + pipelines repo
+> Infrastructure (Terraform): [StartTech-infra-Christian-1017](https://github.com/chrispok18/StartTech-infra-Christian-1017)
 
-## Stack
-- Frontend: React (Create React App) → S3 + CloudFront
-- Backend: Golang API → EC2 Auto Scaling Group behind ALB
-- Cache: Redis (AWS ElastiCache)
-- Database: MongoDB Atlas
-- CI/CD: GitHub Actions
-- Monitoring: CloudWatch Logs
+![Architecture](architecture.png)
 
-## Live URLs (eu-west-1)
-- CloudFront: d1tc3hwh6hz99y.cloudfront.net
-- Backend ALB: starttech-prod-alb-540102761.eu-west-1.elb.amazonaws.com
-- Backend Health: http://starttech-prod-alb-540102761.eu-west-1.elb.amazonaws.com/health
+## The problem
+Ship a React frontend and a Go API to AWS with fully automated, repeatable deployments: static content served globally, the API behind a load balancer that can replace instances without downtime, and a pipeline that tests and scans every change.
 
-## CI/CD Workflows
-### Frontend CI/CD
-- Path: `.github/workflows/frontend-ci-cd.yml` (already working)
-- On push to main (frontend changes):
-  - npm ci
-  - tests (passWithNoTests)
-  - build
-  - deploy to S3 bucket: starttech-prod-frontend-033504885956
-  - CloudFront invalidation (Distribution ID: EUGAM13FXD12W)
+## Stack (eu-west-1)
+| Part | How it runs |
+|---|---|
+| Frontend | React (Create React App) → private S3 bucket → **CloudFront** with Origin Access Control |
+| Backend | Go API on **EC2 Auto Scaling Group** (private subnets, port 8080) behind an **ALB** (health check `/health`) |
+| Cache | **ElastiCache Redis**, reachable only from the API security group |
+| Database | MongoDB Atlas (managed) |
+| Logs | CloudWatch Logs group `/starttech/prod/backend` |
 
-### Backend CI/CD
-- Path: `.github/workflows/backend-ci-cd.yml`
-- On push to main (backend changes):
-  - go test
-  - govulncheck security scan (report-only)
-  - build linux binary
-  - upload to S3:
-    - s3://starttech-prod-backend-artifacts-033504885956/backend/app
-  - trigger rolling deploy:
-    - ASG: starttech-prod-asg
+## CI/CD (GitHub Actions)
+**Frontend** (`.github/workflows/frontend-ci-cd.yml`, on changes under `frontend/`):
+`npm ci` → tests → build → sync to S3 → CloudFront invalidation.
 
-## Scripts
-- `scripts/health-check.sh` – checks backend /health
-- `scripts/deploy-frontend.sh` – notes that frontend deploy is CI-driven
-- `scripts/deploy-backend.sh` – notes that backend deploy is CI-driven
-- `scripts/rollback.sh` – rollback guidance
+**Backend** (`.github/workflows/backend-ci-cd.yml`, on changes under `backend/`):
+`go test` → **govulncheck** security scan (report-only) → build Linux binary → upload artifact to S3 → **ASG instance refresh** (rolling deployment). New instances download the binary in `user_data` and run it as a systemd service.
 
-## Documentation
-- `ARCHITECTURE.md`
-- `RUNBOOK.md`
+## Operations
+- [`RUNBOOK.md`](RUNBOOK.md) — health checks, deploys, common failures
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — traffic flow and runtime details
+- `scripts/health-check.sh` · `scripts/rollback.sh` (redeploy a previous artifact / instance refresh)
 
-## Infrastructure
-Infrastructure is managed via Terraform in a separate repository:
-- `StartTech-infra-Christian-1017`
+## What I would improve
+- OIDC instead of stored AWS keys in GitHub secrets.
+- Make govulncheck blocking for fixable HIGH/CRITICAL findings.
+- HTTPS on the ALB (ACM) and a custom domain in Route 53.
+- CloudWatch alarms on ALB 5xx, target health and ASG capacity (logs exist; alerting does not yet).
+
+---
+**Christian Aryee** · Cloud & DevOps Engineer · [Portfolio](https://chrispok18.github.io) · [LinkedIn](https://linkedin.com/in/caryee) · [Medium](https://medium.com/@chrispok18)
